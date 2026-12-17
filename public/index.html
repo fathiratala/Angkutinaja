@@ -24,6 +24,7 @@
           <li><a href="#faq">FAQ</a></li>
           <li><a href="#kontak">Kontak</a></li>
         </ul>
+        <ul class="nav nav--akun" id="nav-akun" aria-label="Akun"></ul>
       </nav>
     </div>
   </header>
@@ -32,7 +33,7 @@
     <section id="beranda" class="pembuka" aria-labelledby="judul-utama">
       <div class="wadah">
         <h1 id="judul-utama">Pindahan kos di Semarang, harga jelas sebelum bayar</h1>
-        <p>Mobil bak + tenaga angkut. Isi alamat, pilih ukuran barang, lihat totalnya, lalu bayar muka. Tanpa daftar akun.</p>
+        <p>Mobil bak + tenaga angkut. Isi alamat, pilih ukuran barang, lihat totalnya, lalu bayar muka. Daftar sekali, semua pesananmu tersimpan.</p>
         <a class="tombol tombol--utama" href="#pesan">Pesan Sekarang</a>
       </div>
     </section>
@@ -62,7 +63,7 @@
       <div class="wadah">
         <h2 id="judul-cara">Cara Pesan</h2>
         <ol class="langkah">
-          <li><strong>Isi form.</strong> Alamat asal dan tujuan (sebutkan kecamatan), jadwal, dan ukuran barang.</li>
+          <li><strong>Masuk &amp; isi form.</strong> Daftar atau masuk dengan email, lalu isi alamat asal dan tujuan (sebutkan kecamatan), jadwal, dan ukuran barang.</li>
           <li><strong>Cek harga.</strong> Total, bayar muka, dan sisa pelunasan langsung tampil.</li>
           <li><strong>Bayar muka.</strong> Pilih QRIS, virtual account, atau e-wallet. Sisa dibayar saat barang sampai.</li>
         </ol>
@@ -73,6 +74,7 @@
       <div class="wadah wadah--sempit">
         <h2 id="judul-pesan">Form Pesan</h2>
 
+        <p id="info-akun" class="pesan pesan--info" hidden></p>
         <form id="form-pesan" class="form" novalidate>
           <fieldset>
             <legend>Data kamu</legend>
@@ -167,6 +169,7 @@
           <dl class="detail" id="detail-pesanan"></dl>
           <p>Kirim detail pesanan ke WhatsApp kami supaya jadwal dan mobil segera dikonfirmasi.</p>
           <a id="tombol-wa" class="tombol tombol--wa tombol--penuh" href="#" target="_blank" rel="noopener">Kirim ke WhatsApp</a>
+          <a class="tombol tombol--garis tombol--penuh" href="/pesanan.html">Lihat di Pesanan saya</a>
           <button type="button" id="tombol-baru" class="tombol tombol--garis tombol--penuh">Buat pesanan baru</button>
         </section>
       </div>
@@ -194,7 +197,7 @@
         </details>
         <details>
           <summary>Apakah perlu membuat akun?</summary>
-          <p>Tidak. Cukup isi form dan bayar muka. Simpan kode pesanan untuk konfirmasi.</p>
+          <p>Ya, untuk memesan kamu perlu daftar dengan email dan kata sandi (sekali saja). Semua pesanan dan status pembayaranmu tersimpan di menu "Pesanan saya". Cek harga tetap bisa tanpa akun.</p>
         </details>
       </div>
     </section>
