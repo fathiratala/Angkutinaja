@@ -161,6 +161,7 @@ Isi `.dev.vars` (file ini di-ignore git, **jangan di-commit**):
 ```
 MIDTRANS_SERVER_KEY=SB-Mid-server-xxxxxxxx
 MIDTRANS_CLIENT_KEY=SB-Mid-client-xxxxxxxx
+MIDTRANS_SIGNATURE_KEY=signature-secret-key-dari-dashboard-baru
 MIDTRANS_IS_PRODUCTION=false
 ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
 SUPABASE_URL=https://xxxxxxxx.supabase.co
@@ -168,7 +169,7 @@ SUPABASE_ANON_KEY=kunci-anon-atau-publishable
 SUPABASE_SERVICE_ROLE_KEY=kunci-service-role-atau-secret
 ```
 
-Key sandbox ada di [dashboard.sandbox.midtrans.com](https://dashboard.sandbox.midtrans.com) → Settings → Access Keys. API key Claude dibuat di [platform.claude.com](https://platform.claude.com) → API Keys. Akun ini terpisah dari akun claude.ai dan butuh saldo (Billing).
+Key sandbox ada di [dashboard.sandbox.midtrans.com](https://dashboard.sandbox.midtrans.com) → Settings → Access Keys. Di dashboard versi baru, server key dibuat lewat **Generate server key** (izin: Snap Checkout = Write, Core API = Read), dan notifikasi pembayaran ditandatangani dengan **Signature Secret Key** (isi ke `MIDTRANS_SIGNATURE_KEY`). API key Claude dibuat di [platform.claude.com](https://platform.claude.com) → API Keys. Akun ini terpisah dari akun claude.ai dan butuh saldo (Billing).
 
 ```bash
 npm run dev      # http://localhost:8787
@@ -189,6 +190,7 @@ Agar log `PESANAN_LUNAS` muncul, set **Payment Notification URL** di dashboard M
 npx wrangler login
 npx wrangler secret put MIDTRANS_SERVER_KEY
 npx wrangler secret put MIDTRANS_CLIENT_KEY
+npx wrangler secret put MIDTRANS_SIGNATURE_KEY   # dashboard Midtrans baru: "Signature Secret Key"
 npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_ANON_KEY
@@ -256,7 +258,7 @@ Lalu jalankan `npx wrangler secret put GOOGLE_MAPS_API_KEY` dan tambahkan namany
 - [ ] SMTP sendiri di Supabase sebelum ramai (email bawaan dibatasi per jam)
 - [ ] Verifikasi koordinat dan alias area: `worker/data/area.json`
 - [ ] Kebijakan ganti jadwal/pembatalan di FAQ: `public/index.html`
-- [ ] Midtrans server key & client key (sandbox lalu production) sebagai secret
+- [ ] Midtrans server key, client key & signature secret key (sandbox lalu production) sebagai secret
 - [ ] `ANTHROPIC_API_KEY` sebagai secret (untuk chatbot)
 - [ ] Panduan memilih ukuran barang di prompt chatbot: `worker/chat.js` (contoh isi kamar per ukuran masih perkiraan)
 
