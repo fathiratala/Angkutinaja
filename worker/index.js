@@ -10,6 +10,7 @@ import { validasiPenawaran, validasiPesanan } from './validate.js';
 import {
   urlMidtrans, buatTransaksiSnap, cekStatusTransaksi, statusSederhana, verifikasiNotifikasi,
 } from './midtrans.js';
+import { handleChat } from './chat.js';
 
 const POLA_ORDER_ID = /^PKS-\d{8}-[A-Z2-9]{6}$/;
 
@@ -169,6 +170,13 @@ export default {
       }
       if (path === '/api/quote' && request.method === 'POST') return await handleQuote(request, env);
       if (path === '/api/checkout' && request.method === 'POST') return await handleCheckout(request, env);
+      if (path === '/api/chat' && request.method === 'POST') {
+        const ip = request.headers.get('CF-Connecting-IP') || 'tanpa-ip';
+        const hasil = await handleChat(await bacaJson(request), env, buatPenawaran, ip);
+        // Hanya jumlah token yang dicatat, bukan isi chat pelanggan.
+        if (hasil.log) catatLog('CHAT', { token: hasil.log });
+        return json(hasil.data, hasil.status);
+      }
       if (path === '/api/midtrans/notification' && request.method === 'POST') return await handleNotifikasi(request, env);
       const m = path.match(/^\/api\/order\/([^/]+)\/status$/);
       if (m && request.method === 'GET') return await handleStatus(decodeURIComponent(m[1]), env);
