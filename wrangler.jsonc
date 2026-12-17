@@ -13,9 +13,17 @@
   "observability": {
     "enabled": true
   },
-  // Nilai tidak rahasia. Secret (MIDTRANS_SERVER_KEY, MIDTRANS_CLIENT_KEY, ADMIN_TOKEN, ANTHROPIC_API_KEY)
-  // diisi lewat .dev.vars (lokal) dan `wrangler secret put` (production).
+  // Nilai tidak rahasia. Secret (MIDTRANS_SERVER_KEY, MIDTRANS_CLIENT_KEY, ANTHROPIC_API_KEY,
+  // SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) diisi lewat .dev.vars (lokal)
+  // dan secret Cloudflare (production).
   "vars": {
     "MIDTRANS_IS_PRODUCTION": "false"
+  },
+  // Preview per pull request (wrangler preview) wajib punya vars sendiri.
+  // Preview selalu pakai Midtrans sandbox, jangan pernah production.
+  "previews": {
+    "vars": {
+      "MIDTRANS_IS_PRODUCTION": "false"
+    }
   }
 }

@@ -1,7 +1,9 @@
 // Frontend vanilla JS. Browser hanya menampilkan angka; semua perhitungan resmi ada di Worker.
+import { $, rupiah, ambilJson, statusAkun, urlMasuk, teksWhatsapp } from './akun.js';
 
-const $ = (sel) => document.querySelector(sel);
-const rupiah = (n) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
+const KUNCI_DRAF = 'angkutinaja-draf-pesan';
+let akun = null; // null = belum login
+let loginAktif = true; // false kalau Supabase belum diatur di server
 
 const form = $('#form-pesan');
 const tombolBayar = $('#tombol-bayar');
@@ -13,15 +15,54 @@ let penawaranTerakhir = null; // hasil /api/quote yang sedang ditampilkan
 let nomorPermintaan = 0; // abaikan jawaban quote yang sudah usang
 let pesananAktif = null; // ringkasan dari /api/checkout
 
-async function ambilJson(url, opsi) {
-  const res = await fetch(url, opsi);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Gagal memuat (${res.status})`);
-    err.field = data.field;
-    throw err;
+/* ---------- Login & draf form ---------- */
+
+function simpanDrafLaluMasuk() {
+  try { sessionStorage.setItem(KUNCI_DRAF, JSON.stringify(Object.fromEntries(new FormData(form)))); } catch { /* abaikan */ }
+  location.href = urlMasuk('/#pesan');
+}
+
+function pulihkanDraf() {
+  let d = null;
+  try {
+    d = JSON.parse(sessionStorage.getItem(KUNCI_DRAF) || 'null');
+    sessionStorage.removeItem(KUNCI_DRAF);
+  } catch { /* abaikan */ }
+  if (!d || typeof d !== 'object') return false;
+  for (const [k, v] of Object.entries(d)) {
+    const el = form.elements[k];
+    if (!el || typeof v !== 'string') continue;
+    if (el instanceof RadioNodeList || (el.length && !el.tagName)) {
+      for (const r of el) r.checked = r.value === v;
+    } else {
+      el.value = v;
+    }
   }
-  return data;
+  return true;
+}
+
+function teksTombol() {
+  if (!akun) return 'Masuk / daftar untuk bayar muka';
+  return penawaranTerakhir ? `Bayar Muka ${rupiah(penawaranTerakhir.bayar_muka)}` : 'Bayar Muka';
+}
+
+function terapkanAkun(s) {
+  akun = s.masuk ? s.akun : null;
+  loginAktif = s.aktif !== false;
+  const info = $('#info-akun');
+  if (akun) {
+    if (!form.elements.nama.value) form.elements.nama.value = akun.nama || '';
+    if (!form.elements.whatsapp.value) form.elements.whatsapp.value = akun.whatsapp ? `0${akun.whatsapp.replace(/^62/, '')}` : '';
+    info.textContent = `Kamu masuk sebagai ${akun.email}. Pesananmu tersimpan di menu "Pesanan saya".`;
+    info.className = 'pesan pesan--info';
+  } else {
+    info.innerHTML = 'Untuk membayar, kamu perlu <a href="">masuk atau daftar</a> dulu. Harga tetap bisa dicek tanpa akun.';
+    info.querySelector('a').href = urlMasuk('/#pesan');
+    info.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); simpanDrafLaluMasuk(); });
+    info.className = 'pesan pesan--info';
+  }
+  info.hidden = s.aktif === false;
+  tombolBayar.textContent = teksTombol();
 }
 
 function tampilPesan(teks, jenis = 'galat') {
@@ -56,7 +97,8 @@ function renderHarga() {
     $('#tabel-ukuran').append(tr);
 
     const label = document.createElement('label');
-    label.innerHTML = '<input type="radio" name="ukuran" required><span><strong></strong><small></small></span>';
+    label.innerHTML = '<input type="radio" name="ukuran" required><span class="ikon-ukuran" aria-hidden="true"></span><span><strong></strong><small></small></span>';
+    label.dataset.ukuran = kode;
     label.querySelector('input').value = kode;
     label.querySelector('strong').textContent = `${u.label} – ${rupiah(u.harga_dasar)}`;
     label.querySelector('small').textContent = u.keterangan;
@@ -131,7 +173,7 @@ function renderPenawaran(p) {
   $('#nilai-muka').textContent = rupiah(p.bayar_muka);
   $('#nilai-sisa').textContent = rupiah(p.sisa);
   tombolBayar.disabled = false;
-  tombolBayar.textContent = `Bayar Muka ${rupiah(p.bayar_muka)}`;
+  tombolBayar.textContent = teksTombol();
 }
 
 async function perbaruiPenawaran({ tegas = false } = {}) {
@@ -195,28 +237,6 @@ async function cekStatus(orderId) {
   return ambilJson(`/api/order/${encodeURIComponent(orderId)}/status`);
 }
 
-function teksWhatsapp(p) {
-  const baris = [
-    `Halo ${usaha.nama_usaha}, saya sudah bayar muka pesanan angkut pindahan.`,
-    '',
-    `Kode pesanan: ${p.order_id}`,
-    `Nama: ${p.nama}`,
-    `WhatsApp: ${p.whatsapp}`,
-    `Alamat asal: ${p.asal}`,
-    `Alamat tujuan: ${p.tujuan}`,
-    `Jadwal: ${p.tanggal} jam ${p.jam}`,
-    `Ukuran barang: ${p.ukuran}`,
-    `Tenaga angkut: ${p.tenaga} orang`,
-    `Lantai tanpa lift: ${p.lantai}`,
-    `Estimasi jarak: ${p.jarak_km} km`,
-    `Total: ${rupiah(p.total)}`,
-    `Sudah dibayar (bayar muka): ${rupiah(p.bayar_muka)}`,
-    `Sisa saat barang sampai: ${rupiah(p.sisa)}`,
-  ];
-  if (p.catatan) baris.push(`Catatan: ${p.catatan}`);
-  return baris.join('\n');
-}
-
 function tampilHasil(p) {
   $('#kode-pesanan').textContent = p.order_id;
   const dl = $('#detail-pesanan');
@@ -237,7 +257,7 @@ function tampilHasil(p) {
     dd.textContent = v;
     dl.append(dt, dd);
   }
-  $('#tombol-wa').href = `https://wa.me/${usaha.whatsapp}?text=${encodeURIComponent(teksWhatsapp(p))}`;
+  $('#tombol-wa').href = `https://wa.me/${usaha.whatsapp}?text=${encodeURIComponent(teksWhatsapp(p, usaha.nama_usaha))}`;
   form.hidden = true;
   const hasil = $('#hasil');
   hasil.hidden = false;
@@ -285,6 +305,11 @@ async function kirimPesanan(e) {
   e.preventDefault();
   tampilPesan('');
   tandaiField(null);
+  if (!akun) {
+    if (loginAktif) simpanDrafLaluMasuk();
+    else tampilPesan('Pemesanan online belum aktif. Silakan pesan lewat WhatsApp kami.');
+    return;
+  }
 
   // Validasi bawaan browser dulu (server tetap memvalidasi ulang).
   for (const el of form.elements) {
@@ -315,6 +340,10 @@ async function kirimPesanan(e) {
     tampilPesan('');
     bukaSnap(hasil.token, hasil.pesanan);
   } catch (err) {
+    if (err.perluMasuk) {
+      simpanDrafLaluMasuk(); // sesi habis: masuk lagi, isian form dipulihkan
+      return;
+    }
     tampilPesan(err.message);
     tandaiField(err.field);
     tombolBayar.disabled = !penawaranTerakhir;
@@ -325,7 +354,8 @@ function pesananBaru() {
   form.reset();
   pesananAktif = null;
   kosongkanPenawaran('Isi alamat asal, tujuan, dan ukuran barang untuk melihat harga.');
-  tombolBayar.textContent = 'Bayar Muka';
+  if (akun) terapkanAkun({ masuk: true, akun });
+  tombolBayar.textContent = teksTombol();
   $('#hasil').hidden = true;
   form.hidden = false;
   $('#nama').focus();
@@ -349,6 +379,10 @@ async function mulai() {
     return;
   }
 
+  const adaDraf = pulihkanDraf();
+  terapkanAkun(await statusAkun);
+  if (adaDraf) perbaruiPenawaran();
+
   ['asal', 'tujuan'].forEach((n) => form.elements[n].addEventListener('input', jadwalkanPenawaran));
   form.addEventListener('change', (e) => {
     if (['ukuran', 'tenaga', 'lantai'].includes(e.target.name)) perbaruiPenawaran();
@@ -357,7 +391,7 @@ async function mulai() {
   form.addEventListener('submit', kirimPesanan);
   $('#tombol-baru').addEventListener('click', pesananBaru);
 
-  muatSnap().catch(() => { /* dicoba lagi saat bayar */ });
+  if (akun) muatSnap().catch(() => { /* dicoba lagi saat bayar */ });
 }
 
 mulai();
