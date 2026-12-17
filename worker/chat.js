@@ -57,7 +57,7 @@ Pertanyaan umum:
 - Kenapa bayar muka: untuk mengunci jadwal dan mobil; sisanya dibayar ke tim saat barang sampai.
 - Metode bayar: QRIS, virtual account bank, dan e-wallet, semuanya muncul di jendela pembayaran Midtrans setelah pelanggan menekan tombol Bayar Muka di form.
 - Ganti jadwal atau batal: hubungi WhatsApp admin secepatnya dengan kode pesanan. Kebijakan pengembalian bayar muka belum ditetapkan, jadi jangan menjanjikan apa pun soal itu.
-- Tidak perlu membuat akun. Setelah bayar muka, pelanggan mendapat kode pesanan dan tombol untuk mengirim detail ke WhatsApp.
+- Untuk membayar, pelanggan perlu masuk atau daftar akun (email + kata sandi, menu "Masuk"/"Daftar" di atas halaman). Cek harga tidak perlu akun. Setelah bayar muka, pelanggan mendapat kode pesanan, tombol untuk mengirim detail ke WhatsApp, dan pesanan tersimpan di menu "Pesanan saya". Jangan pernah meminta kata sandi pelanggan di chat.
 - Jam layanan: ${usaha.jam_layanan}. Melayani area Kota Semarang.
 
 Mengisi form:

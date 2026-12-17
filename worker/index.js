@@ -1,18 +1,22 @@
-// Cloudflare Worker: API harga, checkout Midtrans Snap, status bayar, dan bagi hasil (admin).
-// File statis di public/ dilayani oleh Cloudflare Static Assets; request yang tidak cocok
-// dengan file statis (misalnya /api/...) masuk ke sini.
+// Cloudflare Worker: API harga, login (Supabase), checkout Midtrans Snap, status bayar,
+// halaman admin & mitra. File statis di public/ dilayani oleh Cloudflare Static Assets;
+// request yang tidak cocok dengan file statis (misalnya /api/...) masuk ke sini.
 import harga from '../public/data/harga.json' with { type: 'json' };
-import dataMitra from './data/mitra.json' with { type: 'json' };
 import { InputError } from './errors.js';
-import { hitungHarga, hitungBagiHasil } from './pricing.js';
-import { estimasiJarak } from './distance.js';
-import { validasiPenawaran, validasiPesanan } from './validate.js';
-import {
-  urlMidtrans, buatTransaksiSnap, cekStatusTransaksi, statusSederhana, verifikasiNotifikasi,
-} from './midtrans.js';
+import { validasiPenawaran } from './validate.js';
+import { urlMidtrans } from './midtrans.js';
 import { handleChat } from './chat.js';
+import { AuthError, supabaseSiap } from './supabase.js';
+import {
+  AksesError, bacaSesi, wajibMasuk, akunPublik, handleDaftar, handleMasuk, handleSesiDariLink, handleKeluar,
+} from './auth.js';
+import {
+  catatLog, buatOrderId, buatPenawaran, handleCheckout, handleStatus, handleNotifikasi, handlePesananSaya,
+  handleAdminPesanan, handleAdminTugaskan, handleAdminStatus, handleAdminPengguna, handleAdminPeran,
+  handleMitraTugas, handleMitraSelesai,
+} from './pesanan.js';
 
-const POLA_ORDER_ID = /^PKS-\d{8}-[A-Z2-9]{6}$/;
+export { buatOrderId };
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -23,138 +27,96 @@ function json(data, status = 200) {
 
 async function bacaJson(request) {
   try {
-    return await request.json();
+    return (await request.json()) || {};
   } catch {
     throw new InputError('Format data tidak valid.');
   }
 }
 
-/** Order ID unik: PKS-YYYYMMDD-XXXXXX (6 karakter acak, ~1 miliar kombinasi per hari). */
-export function buatOrderId(now = Date.now()) {
-  const tgl = new Date(now + 7 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
-  const huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const acak = crypto.getRandomValues(new Uint8Array(6));
-  return `PKS-${tgl}-${[...acak].map((b) => huruf[b % huruf.length]).join('')}`;
+/** Tambahkan cookie sesi (kalau ada) ke respons. */
+function denganCookie(res, cookies) {
+  if (!cookies.length) return res;
+  const headers = [...res.headers].filter(([k]) => k.toLowerCase() !== 'set-cookie');
+  for (const c of cookies) headers.push(['Set-Cookie', c]);
+  return new Response(res.body, { status: res.status, headers });
 }
 
-/** Hitung penawaran: jarak (server) + harga (server). */
-async function buatPenawaran(input, env) {
-  const jarak = await estimasiJarak(input.asal, input.tujuan, env);
-  const h = hitungHarga(harga, { ukuran: input.ukuran, jarakKm: jarak.km, tenaga: input.tenaga, lantai: input.lantai });
-  return {
-    jarak_km: jarak.km,
-    jarak_sumber: jarak.sumber,
-    area_asal: jarak.area_asal,
-    area_tujuan: jarak.area_tujuan,
-    ...h,
-  };
-}
+async function rute(request, env, url, ctx) {
+  const path = url.pathname;
+  const m = request.method;
+  const body = m === 'POST' ? await bacaJson(request) : null;
 
-function catatLog(jenis, data) {
-  // Pencatatan sederhana tahap pertama: dibaca admin lewat `wrangler tail` / Workers Logs.
-  console.log(JSON.stringify({ log: jenis, waktu: new Date().toISOString(), ...data }));
-}
-
-async function handleQuote(request, env) {
-  const input = validasiPenawaran(await bacaJson(request), harga);
-  return json(await buatPenawaran(input, env));
-}
-
-async function handleCheckout(request, env) {
-  const pesanan = validasiPesanan(await bacaJson(request), harga);
-  const penawaran = await buatPenawaran(pesanan, env);
-  const orderId = buatOrderId();
-  const u = harga.ukuran[pesanan.ukuran];
-
-  // Bagi hasil memakai persentase default; mitra ditugaskan manual oleh admin setelah lunas.
-  const bagiHasil = hitungBagiHasil(penawaran.total, penawaran.sisa, dataMitra.bagi_hasil_default.mitra_persen);
-
-  const ringkasan = {
-    order_id: orderId,
-    nama: pesanan.nama,
-    whatsapp: pesanan.whatsapp,
-    asal: pesanan.asal,
-    tujuan: pesanan.tujuan,
-    tanggal: pesanan.tanggal,
-    jam: pesanan.jam,
-    ukuran: `${u.label} (${u.keterangan})`,
-    tenaga: pesanan.tenaga,
-    lantai: pesanan.lantai,
-    catatan: pesanan.catatan,
-    ...penawaran,
-  };
-
-  const potong = (s, n) => String(s).slice(0, n);
-  const snap = await buatTransaksiSnap(env, {
-    transaction_details: { order_id: orderId, gross_amount: penawaran.bayar_muka },
-    item_details: [{
-      id: `DP-${pesanan.ukuran}`,
-      price: penawaran.bayar_muka,
-      quantity: 1,
-      name: potong(`Bayar muka ${penawaran.bayar_muka_persen}% angkut ${u.label}`, 50),
-    }],
-    customer_details: { first_name: potong(pesanan.nama, 50), phone: pesanan.whatsapp },
-    custom_field1: potong(JSON.stringify({
-      j: `${pesanan.tanggal} ${pesanan.jam}`, u: pesanan.ukuran, t: pesanan.tenaga, l: pesanan.lantai,
-      km: penawaran.jarak_km, tot: penawaran.total, sisa: penawaran.sisa,
-    }), 255),
-    custom_field2: potong(`Asal: ${pesanan.asal}`, 255),
-    custom_field3: potong(`Tujuan: ${pesanan.tujuan}`, 255),
-  });
-
-  catatLog('PESANAN_DIBUAT', { ...ringkasan, bagi_hasil: bagiHasil });
-  return json({ token: snap.token, pesanan: ringkasan });
-}
-
-async function handleStatus(orderId, env) {
-  if (!POLA_ORDER_ID.test(orderId)) throw new InputError('Kode pesanan tidak valid.');
-  const tx = await cekStatusTransaksi(env, orderId);
-  return json({ order_id: orderId, status: statusSederhana(tx), metode: tx.payment_type || null });
-}
-
-async function handleNotifikasi(request, env) {
-  const n = await bacaJson(request);
-  if (!(await verifikasiNotifikasi(env, n))) {
-    catatLog('NOTIFIKASI_DITOLAK', { order_id: n && n.order_id });
-    return json({ ok: false }, 403);
+  if (path === '/api/config' && m === 'GET') {
+    if (!env.MIDTRANS_CLIENT_KEY) throw new Error('MIDTRANS_CLIENT_KEY belum diisi (lihat README).');
+    return json({ clientKey: env.MIDTRANS_CLIENT_KEY, snapJs: urlMidtrans(env).snapJs });
   }
-  // Jangan percaya isi notifikasi begitu saja: cek ulang ke API Midtrans.
-  const tx = await cekStatusTransaksi(env, n.order_id);
-  const status = statusSederhana(tx);
-  let detail = {};
-  try { detail = JSON.parse(n.custom_field1 || '{}'); } catch { /* biarkan kosong */ }
-  const data = {
-    order_id: n.order_id, status, metode: tx.payment_type, dibayar: tx.gross_amount,
-    asal: n.custom_field2, tujuan: n.custom_field3, detail,
-  };
-  if (status === 'lunas' && typeof detail.tot === 'number') {
-    data.bagi_hasil = hitungBagiHasil(detail.tot, detail.sisa, dataMitra.bagi_hasil_default.mitra_persen);
+  if (path === '/api/quote' && m === 'POST') {
+    return json(await buatPenawaran(validasiPenawaran(body, harga), env));
   }
-  catatLog(status === 'lunas' ? 'PESANAN_LUNAS' : 'STATUS_PEMBAYARAN', data);
-  return json({ ok: true });
-}
-
-function adminSah(request, env) {
-  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!env.ADMIN_TOKEN || token.length !== env.ADMIN_TOKEN.length) return false;
-  let beda = 0;
-  for (let i = 0; i < token.length; i += 1) beda |= token.charCodeAt(i) ^ env.ADMIN_TOKEN.charCodeAt(i);
-  return beda === 0;
-}
-
-/** GET /api/admin/bagi-hasil?total=400000&sisa=200000&mitra=M01 (header Authorization: Bearer <ADMIN_TOKEN>) */
-function handleAdminBagiHasil(url, request, env) {
-  if (!adminSah(request, env)) return json({ error: 'Tidak diizinkan.' }, 401);
-  const total = Number(url.searchParams.get('total'));
-  const sisa = Number(url.searchParams.get('sisa'));
-  if (!Number.isInteger(total) || total <= 0 || !Number.isInteger(sisa) || sisa < 0 || sisa > total) {
-    throw new InputError('total dan sisa harus bilangan bulat, 0 <= sisa <= total.');
+  if (path === '/api/chat' && m === 'POST') {
+    const ip = request.headers.get('CF-Connecting-IP') || 'tanpa-ip';
+    const hasil = await handleChat(body, env, buatPenawaran, ip);
+    // Hanya jumlah token yang dicatat, bukan isi chat pelanggan.
+    if (hasil.log) catatLog('CHAT', { token: hasil.log });
+    return json(hasil.data, hasil.status);
   }
-  const idMitra = url.searchParams.get('mitra');
-  const mitra = idMitra ? dataMitra.mitra.find((m) => m.id === idMitra) : null;
-  if (idMitra && !mitra) throw new InputError('Mitra tidak ditemukan.');
-  const persen = mitra ? mitra.mitra_persen : dataMitra.bagi_hasil_default.mitra_persen;
-  return json({ mitra: mitra ? { id: mitra.id, nama: mitra.nama, whatsapp: mitra.whatsapp } : null, ...hitungBagiHasil(total, sisa, persen) });
+  // Semua rute di bawah ini butuh Supabase (login & database).
+  if (!supabaseSiap(env)) {
+    if (path === '/api/akun') return json({ masuk: false, aktif: false });
+    throw new AksesError('Login & pemesanan belum aktif (Supabase belum diatur). Hubungi kami lewat WhatsApp.', 503);
+  }
+
+  if (path === '/api/midtrans/notification' && m === 'POST') {
+    const hasil = await handleNotifikasi(body, env);
+    return json(hasil.data, hasil.status);
+  }
+
+  // ---- Akun ----
+  if (path === '/api/akun' && m === 'GET') {
+    const profil = await bacaSesi(request, env, ctx);
+    return json(profil ? { masuk: true, akun: akunPublik(profil) } : { masuk: false });
+  }
+  if (path === '/api/auth/daftar' && m === 'POST') return json(await handleDaftar(body, env, ctx, url.origin));
+  if (path === '/api/auth/masuk' && m === 'POST') return json(await handleMasuk(body, env, ctx));
+  if (path === '/api/auth/sesi' && m === 'POST') return json(await handleSesiDariLink(body, env, ctx));
+  if (path === '/api/auth/keluar' && m === 'POST') return json(await handleKeluar(request, env, ctx));
+
+  // ---- Pelanggan (wajib login) ----
+  if (path === '/api/checkout' && m === 'POST') {
+    const profil = await wajibMasuk(request, env, ctx);
+    return json(await handleCheckout(body, env, profil));
+  }
+  const st = path.match(/^\/api\/order\/([^/]+)\/status$/);
+  if (st && m === 'GET') {
+    const profil = await wajibMasuk(request, env, ctx);
+    return json(await handleStatus(decodeURIComponent(st[1]), env, profil));
+  }
+  if (path === '/api/pesanan-saya' && m === 'GET') {
+    return json(await handlePesananSaya(env, await wajibMasuk(request, env, ctx)));
+  }
+
+  // ---- Admin ----
+  if (path.startsWith('/api/admin/')) {
+    const admin = await wajibMasuk(request, env, ctx, 'admin');
+    if (path === '/api/admin/pesanan' && m === 'GET') return json(await handleAdminPesanan(url, env));
+    const a = path.match(/^\/api\/admin\/pesanan\/([^/]+)\/(mitra|status)$/);
+    if (a && m === 'POST') {
+      const id = decodeURIComponent(a[1]);
+      return json(a[2] === 'mitra' ? await handleAdminTugaskan(id, body, env) : await handleAdminStatus(id, body, env));
+    }
+    if (path === '/api/admin/pengguna' && m === 'GET') return json(await handleAdminPengguna(url, env));
+    if (path === '/api/admin/pengguna/peran' && m === 'POST') return json(await handleAdminPeran(body, env, admin));
+  }
+
+  // ---- Mitra ----
+  if (path.startsWith('/api/mitra/')) {
+    const mitra = await wajibMasuk(request, env, ctx, 'mitra');
+    if (path === '/api/mitra/tugas' && m === 'GET') return json(await handleMitraTugas(env, mitra));
+    const t = path.match(/^\/api\/mitra\/tugas\/([^/]+)\/selesai$/);
+    if (t && m === 'POST') return json(await handleMitraSelesai(decodeURIComponent(t[1]), env, mitra));
+  }
+
+  return json({ error: 'Endpoint tidak ditemukan.' }, 404);
 }
 
 export default {
@@ -163,29 +125,27 @@ export default {
     const path = url.pathname;
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
 
+    const ctx = { cookies: [], aman: url.protocol === 'https:' };
+    let res;
     try {
-      if (path === '/api/config' && request.method === 'GET') {
-        if (!env.MIDTRANS_CLIENT_KEY) throw new Error('MIDTRANS_CLIENT_KEY belum diisi (lihat README).');
-        return json({ clientKey: env.MIDTRANS_CLIENT_KEY, snapJs: urlMidtrans(env).snapJs });
+      if (request.method === 'POST' && path !== '/api/midtrans/notification') {
+        // Perlindungan CSRF: hanya terima JSON dari halaman kita sendiri.
+        const asal = request.headers.get('Origin');
+        if (asal && asal !== url.origin) return json({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+        if (!(request.headers.get('Content-Type') || '').toLowerCase().startsWith('application/json')) {
+          return json({ error: 'Format data harus JSON.' }, 415);
+        }
       }
-      if (path === '/api/quote' && request.method === 'POST') return await handleQuote(request, env);
-      if (path === '/api/checkout' && request.method === 'POST') return await handleCheckout(request, env);
-      if (path === '/api/chat' && request.method === 'POST') {
-        const ip = request.headers.get('CF-Connecting-IP') || 'tanpa-ip';
-        const hasil = await handleChat(await bacaJson(request), env, buatPenawaran, ip);
-        // Hanya jumlah token yang dicatat, bukan isi chat pelanggan.
-        if (hasil.log) catatLog('CHAT', { token: hasil.log });
-        return json(hasil.data, hasil.status);
-      }
-      if (path === '/api/midtrans/notification' && request.method === 'POST') return await handleNotifikasi(request, env);
-      const m = path.match(/^\/api\/order\/([^/]+)\/status$/);
-      if (m && request.method === 'GET') return await handleStatus(decodeURIComponent(m[1]), env);
-      if (path === '/api/admin/bagi-hasil' && request.method === 'GET') return handleAdminBagiHasil(url, request, env);
-      return json({ error: 'Endpoint tidak ditemukan.' }, 404);
+      res = await rute(request, env, url, ctx);
     } catch (err) {
-      if (err instanceof InputError) return json({ error: err.message, field: err.field || null }, 400);
-      console.error(JSON.stringify({ log: 'ERROR', path, pesan: String(err && err.message) }));
-      return json({ error: 'Terjadi gangguan di server. Coba lagi beberapa saat atau hubungi kami lewat WhatsApp.' }, 500);
+      if (err instanceof InputError) res = json({ error: err.message, field: err.field || null }, 400);
+      else if (err instanceof AksesError) res = json({ error: err.message, perlu_masuk: err.status === 401 }, err.status);
+      else if (err instanceof AuthError) res = json({ error: err.message }, err.status);
+      else {
+        console.error(JSON.stringify({ log: 'ERROR', path, pesan: String(err && err.message) }));
+        res = json({ error: 'Terjadi gangguan di server. Coba lagi beberapa saat atau hubungi kami lewat WhatsApp.' }, 500);
+      }
     }
+    return denganCookie(res, ctx.cookies);
   },
 };
