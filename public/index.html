@@ -7,6 +7,7 @@
   <meta name="description" content="Jasa angkut pindahan kos di Semarang dengan mobil bak dan tenaga angkut. Harga transparan, pesan dan bayar muka online.">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
+  <script type="module" src="chat.js"></script>
 </head>
 <body>
   <a class="lewati" href="#pesan">Langsung ke form pesan</a>
@@ -208,5 +209,22 @@
       <p class="kecil">Melayani area Kota Semarang.</p>
     </div>
   </footer>
+
+  <aside class="chat" aria-label="Chat bantuan">
+    <button type="button" id="chat-buka" class="tombol tombol--utama chat__buka" aria-expanded="false" aria-controls="chat-panel">Tanya kami</button>
+    <section id="chat-panel" class="chat__panel" aria-labelledby="chat-judul" hidden>
+      <header class="chat__kepala">
+        <h2 id="chat-judul">Asisten <span data-usaha="nama">Angkutinaja</span></h2>
+        <button type="button" id="chat-tutup" class="chat__tutup" aria-label="Tutup chat">&times;</button>
+      </header>
+      <ol id="chat-log" class="chat__log" aria-live="polite"></ol>
+      <form id="chat-form" class="chat__form">
+        <label for="chat-input" class="tersembunyi">Tulis pertanyaan</label>
+        <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="Contoh: berapa harga Tembalang ke Banyumanik?">
+        <button type="submit" id="chat-kirim" class="tombol tombol--utama">Kirim</button>
+      </form>
+      <p class="chat__catatan">Dijawab AI (Claude dari Anthropic); pesanmu dikirim ke Anthropic untuk diproses. Jangan tulis data pembayaran. Harga final tetap di form.</p>
+    </section>
+  </aside>
 </body>
 </html>
