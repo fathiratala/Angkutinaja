@@ -18,5 +18,12 @@
   // dan secret Cloudflare (production).
   "vars": {
     "MIDTRANS_IS_PRODUCTION": "false"
+  },
+  // Preview per pull request (wrangler preview) wajib punya vars sendiri.
+  // Preview selalu pakai Midtrans sandbox, jangan pernah production.
+  "previews": {
+    "vars": {
+      "MIDTRANS_IS_PRODUCTION": "false"
+    }
   }
 }
